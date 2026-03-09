@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import dynamic from "next/dynamic";
 import AIResponse from "@/components/AIResponse";
 
@@ -22,21 +22,140 @@ const MODES: { key: Mode; label: string; description: string }[] = [
   { key: "interview", label: "Interview", description: "Interview questions" },
 ];
 
-const DEFAULT_CODE = `// Paste your code here or start typing
+const DEFAULT_CODES: Record<string, string> = {
+  javascript: `// Fibonacci sequence
 function fibonacci(n) {
   if (n <= 1) return n;
   return fibonacci(n - 1) + fibonacci(n - 2);
 }
 
 console.log(fibonacci(10));
-`;
+`,
+  typescript: `// Fibonacci sequence
+function fibonacci(n: number): number {
+  if (n <= 1) return n;
+  return fibonacci(n - 1) + fibonacci(n - 2);
+}
+
+console.log(fibonacci(10));
+`,
+  python: `# Fibonacci sequence
+def fibonacci(n):
+    if n <= 1:
+        return n
+    return fibonacci(n - 1) + fibonacci(n - 2)
+
+print(fibonacci(10))
+`,
+  java: `// Fibonacci sequence
+public class Main {
+    public static int fibonacci(int n) {
+        if (n <= 1) return n;
+        return fibonacci(n - 1) + fibonacci(n - 2);
+    }
+
+    public static void main(String[] args) {
+        System.out.println(fibonacci(10));
+    }
+}
+`,
+  c: `// Fibonacci sequence
+#include <stdio.h>
+
+int fibonacci(int n) {
+    if (n <= 1) return n;
+    return fibonacci(n - 1) + fibonacci(n - 2);
+}
+
+int main() {
+    printf("%d\\n", fibonacci(10));
+    return 0;
+}
+`,
+  cpp: `// Fibonacci sequence
+#include <iostream>
+using namespace std;
+
+int fibonacci(int n) {
+    if (n <= 1) return n;
+    return fibonacci(n - 1) + fibonacci(n - 2);
+}
+
+int main() {
+    cout << fibonacci(10) << endl;
+    return 0;
+}
+`,
+  go: `// Fibonacci sequence
+package main
+
+import "fmt"
+
+func fibonacci(n int) int {
+    if n <= 1 {
+        return n
+    }
+    return fibonacci(n-1) + fibonacci(n-2)
+}
+
+func main() {
+    fmt.Println(fibonacci(10))
+}
+`,
+  rust: `// Fibonacci sequence
+fn fibonacci(n: u32) -> u32 {
+    if n <= 1 {
+        return n;
+    }
+    fibonacci(n - 1) + fibonacci(n - 2)
+}
+
+fn main() {
+    println!("{}", fibonacci(10));
+}
+`,
+  html: `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Hello World</title>
+</head>
+<body>
+    <h1>Hello, World!</h1>
+    <p>Welcome to Nexify.</p>
+</body>
+</html>
+`,
+  css: `/* Basic styling */
+body {
+    font-family: Arial, sans-serif;
+    background-color: #0f0f13;
+    color: #e4e4e7;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    margin: 0;
+}
+
+h1 {
+    font-size: 2rem;
+    color: #6366f1;
+}
+`,
+};
 
 export default function Home() {
-  const [code, setCode] = useState(DEFAULT_CODE);
+  const [code, setCode] = useState(DEFAULT_CODES["javascript"]);
   const [language, setLanguage] = useState("javascript");
   const [mode, setMode] = useState<Mode>("explain");
   const [response, setResponse] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+
+  const handleLanguageChange = useCallback((lang: string) => {
+    setLanguage(lang);
+    setCode(DEFAULT_CODES[lang] || `// Write your ${lang} code here\n`);
+  }, []);
 
   const handleAnalyze = async () => {
     if (!code.trim()) return;
@@ -48,7 +167,7 @@ export default function Home() {
       const res = await fetch(`/api/${mode}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, language }),
       });
 
       const data = await res.json();
@@ -58,7 +177,6 @@ export default function Home() {
         return;
       }
 
-      // Each route returns a different key
       const result =
         data.explanation || data.analysis || data.questions || "";
       setResponse(result);
@@ -108,7 +226,7 @@ export default function Home() {
           code={code}
           onChange={setCode}
           language={language}
-          onLanguageChange={setLanguage}
+          onLanguageChange={handleLanguageChange}
         />
         <AIResponse response={response} isLoading={isLoading} mode={mode} />
       </div>
