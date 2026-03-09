@@ -13,11 +13,12 @@ const CodeEditor = dynamic(() => import("@/components/CodeEditor"), {
   ),
 });
 
-type Mode = "explain" | "debug" | "complexity" | "interview";
+type Mode = "explain" | "debug" | "improve" | "complexity" | "interview";
 
 const MODES: { key: Mode; label: string; description: string }[] = [
   { key: "explain", label: "Explain", description: "Step-by-step explanation" },
   { key: "debug", label: "Debug", description: "Find and fix bugs" },
+  { key: "improve", label: "Improve", description: "Code improvement tips" },
   { key: "complexity", label: "Complexity", description: "Time & space analysis" },
   { key: "interview", label: "Interview", description: "Interview questions" },
 ];
@@ -178,7 +179,7 @@ export default function Home() {
       }
 
       const result =
-        data.explanation || data.analysis || data.questions || "";
+        data.explanation || data.analysis || data.suggestions || data.questions || "";
       setResponse(result);
     } catch {
       setResponse("**Error:** Failed to connect to the server.");

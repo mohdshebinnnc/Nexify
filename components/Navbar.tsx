@@ -13,15 +13,19 @@ export default function Navbar() {
           <span className="text-lg font-semibold text-foreground">Nexify</span>
         </Link>
         <div className="flex items-center gap-6 text-sm text-muted">
-          <span className="hidden sm:inline">AI Coding Tutor</span>
-          <a
-            href="https://github.com"
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            href="/"
             className="transition-colors hover:text-foreground"
           >
-            GitHub
-          </a>
+            Editor
+          </Link>
+          <Link
+            href="/history"
+            className="transition-colors hover:text-foreground"
+          >
+            History
+          </Link>
+          <span className="hidden sm:inline">AI Coding Tutor</span>
         </div>
       </div>
     </nav>

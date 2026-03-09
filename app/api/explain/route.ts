@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { askGemini } from "@/lib/gemini";
+import { saveAnalysis } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
   try {
@@ -22,6 +23,8 @@ ${code}
 \`\`\``;
 
     const explanation = await askGemini(prompt);
+
+    await saveAnalysis("explain", lang, code, explanation);
 
     return NextResponse.json({ explanation });
   } catch (error) {
