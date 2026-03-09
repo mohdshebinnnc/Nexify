@@ -33,14 +33,16 @@ export default function AIResponse({
         <div className="mb-3 text-4xl text-muted">
           {mode === "explain" && "?"}
           {mode === "debug" && "!"}
+          {mode === "improve" && "+"}
           {mode === "complexity" && "O"}
           {mode === "interview" && "Q"}
         </div>
         <p className="text-sm text-muted">
-          {mode === "explain" && "Paste code and click Explain to get a detailed explanation."}
-          {mode === "debug" && "Paste code and click Debug to detect bugs and get fixes."}
-          {mode === "complexity" && "Paste code and click Analyze to get time & space complexity."}
-          {mode === "interview" && "Paste code and click Start to get interview questions."}
+          {mode === "explain" && "Paste code and click Run Analysis to get a detailed explanation."}
+          {mode === "debug" && "Paste code and click Run Analysis to detect bugs and get fixes."}
+          {mode === "improve" && "Paste code and click Run Analysis to get improvement suggestions."}
+          {mode === "complexity" && "Paste code and click Run Analysis to get time & space complexity."}
+          {mode === "interview" && "Paste code and click Run Analysis to get interview questions."}
         </p>
       </div>
     );
