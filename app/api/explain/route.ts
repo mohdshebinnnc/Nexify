@@ -3,7 +3,7 @@ import { askGemini } from "@/lib/gemini";
 
 export async function POST(req: NextRequest) {
   try {
-    const { code } = await req.json();
+    const { code, language } = await req.json();
 
     if (!code || typeof code !== "string") {
       return NextResponse.json(
@@ -12,10 +12,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const prompt = `You are an expert coding tutor. Explain the following code step by step in a clear, beginner-friendly manner. Use markdown formatting. Break down each important line or block and explain what it does and why.
+    const lang = language || "unknown";
+
+    const prompt = `You are an expert coding tutor. The following code is written in **${lang}**. Explain it step by step in a clear, beginner-friendly manner. Use markdown formatting. Break down each important line or block and explain what it does and why. When showing any corrected or example code, make sure it is valid, compilable ${lang} code.
 
 Code:
-\`\`\`
+\`\`\`${lang}
 ${code}
 \`\`\``;
 
@@ -24,9 +26,14 @@ ${code}
     return NextResponse.json({ explanation });
   } catch (error) {
     console.error("Explain API error:", error);
-    return NextResponse.json(
-      { error: "Failed to generate explanation" },
-      { status: 500 }
-    );
+    const message =
+      error instanceof Error && error.message.startsWith("RATE_LIMIT")
+        ? "API quota exceeded. Please wait a minute and try again."
+        : "Failed to generate explanation";
+    const status =
+      error instanceof Error && error.message.startsWith("RATE_LIMIT")
+        ? 429
+        : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }

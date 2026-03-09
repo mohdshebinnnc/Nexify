@@ -3,7 +3,7 @@ import { askGemini } from "@/lib/gemini";
 
 export async function POST(req: NextRequest) {
   try {
-    const { code } = await req.json();
+    const { code, language } = await req.json();
 
     if (!code || typeof code !== "string") {
       return NextResponse.json(
@@ -12,14 +12,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const prompt = `You are a senior software engineer conducting a technical interview. Based on the following code, ask 5 interview-style questions that test the candidate's understanding. For each question:
-1. Ask the question
-2. Provide a brief ideal answer
+    const lang = language || "unknown";
 
-Questions should cover: approach reasoning, optimization possibilities, edge cases, time/space complexity, and alternative solutions. Use markdown formatting.
+    const prompt = `You are a senior software engineer conducting a technical interview. The candidate has submitted the following **${lang}** code. Ask 5 interview-style questions that test the candidate's understanding. For each question:
+1. Ask the question
+2. Provide a brief ideal answer — when including code in answers, ensure it is valid, compilable ${lang} code
+
+Questions should cover: approach reasoning, optimization possibilities, edge cases, time/space complexity, and alternative solutions. Use markdown formatting with \`\`\`${lang} code blocks.
 
 Code:
-\`\`\`
+\`\`\`${lang}
 ${code}
 \`\`\``;
 
@@ -28,9 +30,14 @@ ${code}
     return NextResponse.json({ questions });
   } catch (error) {
     console.error("Interview API error:", error);
-    return NextResponse.json(
-      { error: "Failed to generate interview questions" },
-      { status: 500 }
-    );
+    const message =
+      error instanceof Error && error.message.startsWith("RATE_LIMIT")
+        ? "API quota exceeded. Please wait a minute and try again."
+        : "Failed to generate interview questions";
+    const status =
+      error instanceof Error && error.message.startsWith("RATE_LIMIT")
+        ? 429
+        : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }
