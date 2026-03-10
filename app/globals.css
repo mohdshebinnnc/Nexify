@@ -1,6 +1,20 @@
 @import "tailwindcss";
 
 :root {
+  --background: #ffffff;
+  --foreground: #18181b;
+  --card: #f4f4f5;
+  --card-hover: #e4e4e7;
+  --border: #d4d4d8;
+  --primary: #6366f1;
+  --primary-hover: #4f46e5;
+  --accent: #7c3aed;
+  --muted: #71717a;
+  --success: #16a34a;
+  --error: #dc2626;
+}
+
+.dark {
   --background: #0f0f13;
   --foreground: #e4e4e7;
   --card: #1a1a23;

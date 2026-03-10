@@ -171,16 +171,26 @@ export default function Home() {
         body: JSON.stringify({ code, language }),
       });
 
-      const data = await res.json();
-
       if (!res.ok) {
+        const data = await res.json();
         setResponse(`**Error:** ${data.error || "Something went wrong"}`);
         return;
       }
 
-      const result =
-        data.explanation || data.analysis || data.suggestions || data.questions || "";
-      setResponse(result);
+      const reader = res.body?.getReader();
+      if (!reader) {
+        setResponse("**Error:** Streaming not supported.");
+        return;
+      }
+
+      const decoder = new TextDecoder();
+      let accumulated = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        accumulated += decoder.decode(value, { stream: true });
+        setResponse(accumulated);
+      }
     } catch {
       setResponse("**Error:** Failed to connect to the server.");
     } finally {

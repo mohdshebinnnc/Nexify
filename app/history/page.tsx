@@ -63,6 +63,17 @@ export default function HistoryPage() {
     }
   };
 
+  const handleExport = (item: HistoryItem) => {
+    const md = `# ${MODE_LABELS[item.mode] || item.mode} Analysis — ${item.language}\n\n**Date:** ${new Date(item.created_at).toLocaleString()}\n\n## Code\n\n\`\`\`${item.language}\n${item.code}\n\`\`\`\n\n## Result\n\n${item.result}\n`;
+    const blob = new Blob([md], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nexify-${item.mode}-${item.language}-${item.id}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (loading) {
     return (
       <div className="mx-auto flex h-[calc(100vh-4rem)] max-w-5xl items-center justify-center">
@@ -176,7 +187,13 @@ export default function HistoryPage() {
                       </ReactMarkdown>
                     </div>
                   </div>
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={() => handleExport(item)}
+                      className="rounded-lg border border-border px-4 py-1.5 text-xs text-muted transition-colors hover:bg-card-hover hover:text-foreground"
+                    >
+                      Export .md
+                    </button>
                     <button
                       onClick={() => handleDelete(item.id)}
                       className="rounded-lg border border-error/30 px-4 py-1.5 text-xs text-error transition-colors hover:bg-error/10"

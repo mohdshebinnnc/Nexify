@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import Editor, { OnMount } from "@monaco-editor/react";
+import { useTheme } from "@/components/ThemeProvider";
 
 interface CodeEditorProps {
   code: string;
@@ -30,6 +31,7 @@ export default function CodeEditor({
   onLanguageChange,
 }: CodeEditorProps) {
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const { theme } = useTheme();
 
   const handleEditorMount: OnMount = (editor) => {
     editorRef.current = editor;
@@ -57,7 +59,7 @@ export default function CodeEditor({
           height="100%"
           language={language}
           value={code}
-          theme="vs-dark"
+          theme={theme === "dark" ? "vs-dark" : "light"}
           onChange={(value) => onChange(value ?? "")}
           onMount={handleEditorMount}
           options={{
