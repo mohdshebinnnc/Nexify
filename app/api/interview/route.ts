@@ -13,6 +13,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (code.length > 15000) {
+      return NextResponse.json(
+        { error: "Code is too long. Please limit to 15,000 characters." },
+        { status: 400 }
+      );
+    }
+
     const lang = language || "unknown";
 
     const prompt = `You are a senior software engineer conducting a technical interview. The candidate has submitted the following **${lang}** code. Ask 5 interview-style questions that test the candidate's understanding. For each question:
