@@ -13,6 +13,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (code.length > 15000) {
+      return NextResponse.json(
+        { error: "Code is too long. Please limit to 15,000 characters." },
+        { status: 400 }
+      );
+    }
+
     const lang = language || "unknown";
 
     const prompt = `You are an expert code debugger specializing in **${lang}**. Analyze the following ${lang} code for bugs, errors, and potential issues. For each issue found:

@@ -7,7 +7,10 @@ export function getDb() {
   return neon(process.env.DATABASE_URL);
 }
 
-export async function initDb() {
+let dbInitialized = false;
+
+export async function ensureDb() {
+  if (dbInitialized) return;
   const sql = getDb();
   await sql`
     CREATE TABLE IF NOT EXISTS analysis_history (
@@ -19,6 +22,11 @@ export async function initDb() {
       created_at TIMESTAMP DEFAULT NOW()
     )
   `;
+  dbInitialized = true;
+}
+
+export async function initDb() {
+  await ensureDb();
 }
 
 export async function saveAnalysis(
@@ -28,6 +36,7 @@ export async function saveAnalysis(
   result: string
 ) {
   try {
+    await ensureDb();
     const sql = getDb();
     await sql`
       INSERT INTO analysis_history (mode, language, code, result)
@@ -39,6 +48,7 @@ export async function saveAnalysis(
 }
 
 export async function getHistory(limit = 20) {
+  await ensureDb();
   const sql = getDb();
   const rows = await sql`
     SELECT id, mode, language, code, result, created_at
@@ -50,6 +60,7 @@ export async function getHistory(limit = 20) {
 }
 
 export async function deleteHistoryItem(id: number) {
+  await ensureDb();
   const sql = getDb();
   await sql`DELETE FROM analysis_history WHERE id = ${id}`;
 }

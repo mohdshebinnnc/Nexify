@@ -16,6 +16,7 @@ interface HistoryItem {
 const MODE_LABELS: Record<string, string> = {
   explain: "Explain",
   debug: "Debug",
+  improve: "Improve",
   complexity: "Complexity",
   interview: "Interview",
 };
