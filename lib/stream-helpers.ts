@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { streamGemini } from "@/lib/gemini";
 import { saveAnalysis } from "@/lib/db";
+import { rateLimit } from "@/lib/rate-limit";
 
 export function createStreamingRoute(
   mode: string,
@@ -9,6 +10,15 @@ export function createStreamingRoute(
 ) {
   return async function POST(req: NextRequest) {
     try {
+      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anonymous";
+      const rl = rateLimit(ip);
+      if (!rl.ok) {
+        return NextResponse.json(
+          { error: "Too many requests. Please wait a minute and try again." },
+          { status: 429, headers: { "Retry-After": "60" } }
+        );
+      }
+
       const { code, language } = await req.json();
 
       if (!code || typeof code !== "string") {

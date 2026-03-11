@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { useSession, signIn, signOut } from "next-auth/react";
 import { useTheme } from "@/components/ThemeProvider";
 
 export default function Navbar() {
   const { theme, toggleTheme } = useTheme();
+  const { data: session } = useSession();
 
   return (
     <nav className="fixed top-0 z-50 flex h-16 w-full items-center border-b border-border bg-background/80 backdrop-blur-md">
@@ -48,6 +50,33 @@ export default function Navbar() {
               </svg>
             )}
           </button>
+          {session ? (
+            <div className="flex items-center gap-3">
+              {session.user?.image && (
+                <img
+                  src={session.user.image}
+                  alt=""
+                  className="h-7 w-7 rounded-full"
+                />
+              )}
+              <span className="hidden text-xs text-foreground sm:inline">
+                {session.user?.name}
+              </span>
+              <button
+                onClick={() => signOut()}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:bg-card-hover"
+              >
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => signIn()}
+              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-primary-hover"
+            >
+              Sign in
+            </button>
+          )}
         </div>
       </div>
     </nav>

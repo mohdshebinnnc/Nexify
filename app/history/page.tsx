@@ -19,6 +19,10 @@ const MODE_LABELS: Record<string, string> = {
   improve: "Improve",
   complexity: "Complexity",
   interview: "Interview",
+  convert: "Convert",
+  testgen: "Tests",
+  document: "Document",
+  refactor: "Refactor",
 };
 
 export default function HistoryPage() {
