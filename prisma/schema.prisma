@@ -1,0 +1,51 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id         Int      @id @default(autoincrement())
+  provider   String   @db.VarChar(20)
+  providerId String   @map("provider_id") @db.VarChar(255)
+  name       String?  @db.VarChar(255)
+  email      String?  @db.VarChar(255)
+  image      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([provider, providerId])
+  @@map("users")
+}
+
+model AnalysisHistory {
+  id        Int      @id @default(autoincrement())
+  mode      String   @db.VarChar(20)
+  language  String   @db.VarChar(30)
+  code      String
+  result    String
+  userId    String?  @map("user_id") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("analysis_history")
+}
+
+model SharedSnippet {
+  id        String   @id @db.VarChar(12)
+  mode      String   @db.VarChar(20)
+  language  String   @db.VarChar(30)
+  code      String
+  result    String
+  userId    String?  @map("user_id") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("shared_snippets")
+}

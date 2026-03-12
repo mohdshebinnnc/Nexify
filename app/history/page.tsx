@@ -10,7 +10,7 @@ interface HistoryItem {
   language: string;
   code: string;
   result: string;
-  created_at: string;
+  createdAt: string;
 }
 
 const MODE_LABELS: Record<string, string> = {
@@ -68,7 +68,7 @@ export default function HistoryPage() {
   };
 
   const handleExport = (item: HistoryItem) => {
-    const md = `# ${MODE_LABELS[item.mode] || item.mode} Analysis — ${item.language}\n\n**Date:** ${new Date(item.created_at).toLocaleString()}\n\n## Code\n\n\`\`\`${item.language}\n${item.code}\n\`\`\`\n\n## Result\n\n${item.result}\n`;
+    const md = `# ${MODE_LABELS[item.mode] || item.mode} Analysis — ${item.language}\n\n**Date:** ${new Date(item.createdAt).toLocaleString()}\n\n## Code\n\n\`\`\`${item.language}\n${item.code}\n\`\`\`\n\n## Result\n\n${item.result}\n`;
     const blob = new Blob([md], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -146,7 +146,7 @@ export default function HistoryPage() {
                   {item.code.split("\n")[0].slice(0, 60)}
                 </span>
                 <span className="text-xs text-muted">
-                  {new Date(item.created_at).toLocaleDateString("en-US", {
+                  {new Date(item.createdAt).toLocaleDateString("en-US", {
                     month: "short",
                     day: "numeric",
                     hour: "2-digit",
