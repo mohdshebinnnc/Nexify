@@ -83,3 +83,49 @@ export async function streamGemini(prompt: string): Promise<ReadableStream<Uint8
 
   throw makeRateLimitError(lastError);
 }
+
+export interface ChatMessage {
+  role: "user" | "model";
+  parts: { text: string }[];
+}
+
+export async function streamGeminiChat(
+  history: ChatMessage[],
+  message: string
+): Promise<ReadableStream<Uint8Array>> {
+  let lastError: unknown;
+  const encoder = new TextEncoder();
+
+  for (const modelName of MODELS) {
+    try {
+      const model = genAI.getGenerativeModel({ model: modelName });
+      const chat = model.startChat({ history });
+      const result = await chat.sendMessageStream(message);
+
+      return new ReadableStream({
+        async start(controller) {
+          try {
+            for await (const chunk of result.stream) {
+              const text = chunk.text();
+              if (text) {
+                controller.enqueue(encoder.encode(text));
+              }
+            }
+            controller.close();
+          } catch (err) {
+            controller.error(err);
+          }
+        },
+      });
+    } catch (error: unknown) {
+      lastError = error;
+      if (isRetryableError(error)) {
+        console.warn(`Chat model ${modelName} unavailable, trying next...`);
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw makeRateLimitError(lastError);
+}

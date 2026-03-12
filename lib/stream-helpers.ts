@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { streamGemini } from "@/lib/gemini";
 import { saveAnalysis } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
+import { auth } from "@/lib/auth";
 
 export function createStreamingRoute(
   mode: string,
@@ -38,6 +39,10 @@ export function createStreamingRoute(
       const lang = language || "unknown";
       const prompt = buildPrompt(code, lang);
 
+      // Get user ID from session
+      const session = await auth();
+      const userId = session?.user?.id;
+
       const stream = await streamGemini(prompt);
 
       // Tee the stream: one for the response, one to collect full text for DB save
@@ -54,7 +59,7 @@ export function createStreamingRoute(
             if (done) break;
             fullText += decoder.decode(value, { stream: true });
           }
-          await saveAnalysis(mode, lang, code, fullText);
+          await saveAnalysis(mode, lang, code, fullText, userId);
         } catch (err) {
           console.error(`Failed to save ${mode} analysis:`, err);
         }

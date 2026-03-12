@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -77,6 +77,79 @@ export default function AIResponse({
   code = "",
   language = "",
 }: AIResponseProps) {
+  const [followUps, setFollowUps] = useState<{ role: "user" | "model"; text: string }[]>([]);
+  const [followUpInput, setFollowUpInput] = useState("");
+  const [isFollowUpLoading, setIsFollowUpLoading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Reset follow-ups when main response changes
+  useEffect(() => {
+    setFollowUps([]);
+    setFollowUpInput("");
+  }, [response]);
+
+  // Auto-scroll to bottom on new messages
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [followUps, isFollowUpLoading]);
+
+  const handleFollowUp = async () => {
+    const question = followUpInput.trim();
+    if (!question || isFollowUpLoading) return;
+
+    setFollowUpInput("");
+    setFollowUps((prev) => [...prev, { role: "user", text: question }]);
+    setIsFollowUpLoading(true);
+
+    // Build Gemini chat history from initial response + follow-ups
+    const history = [
+      { role: "user" as const, parts: [{ text: `Analyze this ${language} code:\n\`\`\`${language}\n${code}\n\`\`\`` }] },
+      { role: "model" as const, parts: [{ text: response }] },
+      ...followUps.map((f) => ({
+        role: f.role as "user" | "model",
+        parts: [{ text: f.text }],
+      })),
+    ];
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ history, message: question }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        setFollowUps((prev) => [...prev, { role: "model", text: `**Error:** ${data.error}` }]);
+        return;
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) return;
+
+      const decoder = new TextDecoder();
+      let accumulated = "";
+      // Add a placeholder for streaming
+      setFollowUps((prev) => [...prev, { role: "model", text: "" }]);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        accumulated += decoder.decode(value, { stream: true });
+        setFollowUps((prev) => {
+          const updated = [...prev];
+          updated[updated.length - 1] = { role: "model", text: accumulated };
+          return updated;
+        });
+      }
+    } catch {
+      setFollowUps((prev) => [...prev, { role: "model", text: "**Error:** Failed to get response." }]);
+    } finally {
+      setIsFollowUpLoading(false);
+    }
+  };
   if (isLoading && !response) {
     return (
       <div className="flex h-full flex-col items-center justify-center rounded-xl border border-border bg-card p-6">
@@ -128,44 +201,104 @@ export default function AIResponse({
           <CopyButton text={response} label="Copy All" />
         </div>
       </div>
-      <div className="flex-1 overflow-auto p-6">
+      <div ref={scrollRef} className="flex-1 overflow-auto p-6">
+        {/* Main AI Response */}
         <div className="prose prose-invert max-w-none text-sm leading-relaxed">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            components={{
-              code({ className, children, ...props }) {
-                const match = /language-(\w+)/.exec(className || "");
-                const isInline = !match;
-                const codeText = String(children).replace(/\n$/, "");
-                return isInline ? (
-                  <code
-                    className="rounded bg-background px-1.5 py-0.5 font-mono text-xs text-accent"
-                    {...props}
-                  >
-                    {children}
-                  </code>
-                ) : (
-                  <div className="group relative">
-                    <div className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100">
-                      <CopyButton text={codeText} />
-                    </div>
-                    <pre className="overflow-auto rounded-lg bg-background p-4">
-                      <code className="font-mono text-xs text-foreground" {...props}>
-                        {children}
-                      </code>
-                    </pre>
-                  </div>
-                );
-              },
-              pre({ children }) {
-                return <>{children}</>;
-              },
-            }}
-          >
-            {response}
-          </ReactMarkdown>
+          <MarkdownContent content={response} />
         </div>
+
+        {/* Follow-up Messages */}
+        {followUps.length > 0 && (
+          <div className="mt-6 space-y-4 border-t border-border pt-4">
+            {followUps.map((msg, i) => (
+              <div key={i} className={msg.role === "user" ? "flex justify-end" : ""}>
+                {msg.role === "user" ? (
+                  <div className="max-w-[80%] rounded-xl rounded-br-sm bg-primary/15 px-4 py-2 text-sm text-foreground">
+                    {msg.text}
+                  </div>
+                ) : (
+                  <div className="prose prose-invert max-w-none text-sm leading-relaxed">
+                    <MarkdownContent content={msg.text} />
+                  </div>
+                )}
+              </div>
+            ))}
+            {isFollowUpLoading && followUps[followUps.length - 1]?.role === "user" && (
+              <div className="flex gap-1 py-2">
+                <span className="h-2 w-2 animate-bounce rounded-full bg-primary [animation-delay:0ms]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-primary [animation-delay:150ms]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-primary [animation-delay:300ms]" />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Follow-up Input */}
+      <div className="border-t border-border px-4 py-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleFollowUp();
+          }}
+          className="flex gap-2"
+        >
+          <input
+            type="text"
+            value={followUpInput}
+            onChange={(e) => setFollowUpInput(e.target.value)}
+            placeholder="Ask a follow-up question..."
+            disabled={isFollowUpLoading}
+            className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={isFollowUpLoading || !followUpInput.trim()}
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Ask
+          </button>
+        </form>
       </div>
     </div>
+  );
+}
+
+function MarkdownContent({ content }: { content: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        code({ className, children, ...props }) {
+          const match = /language-(\w+)/.exec(className || "");
+          const isInline = !match;
+          const codeText = String(children).replace(/\n$/, "");
+          return isInline ? (
+            <code
+              className="rounded bg-background px-1.5 py-0.5 font-mono text-xs text-accent"
+              {...props}
+            >
+              {children}
+            </code>
+          ) : (
+            <div className="group relative">
+              <div className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100">
+                <CopyButton text={codeText} />
+              </div>
+              <pre className="overflow-auto rounded-lg bg-background p-4">
+                <code className="font-mono text-xs text-foreground" {...props}>
+                  {children}
+                </code>
+              </pre>
+            </div>
+          );
+        },
+        pre({ children }) {
+          return <>{children}</>;
+        },
+      }}
+    >
+      {content}
+    </ReactMarkdown>
   );
 }

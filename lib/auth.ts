@@ -2,7 +2,7 @@ import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
-import { getDb, ensureUsers } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
@@ -16,7 +16,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       async authorize(credentials) {
         const name =
           (credentials?.name as string)?.trim() || "Guest";
-        // Return a guest user object — no DB lookup needed
         return {
           id: `guest-${Date.now()}`,
           name,
@@ -29,16 +28,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   callbacks: {
     async signIn({ user, account }) {
       if (account?.provider === "credentials") return true;
-      // For OAuth, upsert user in DB
       try {
-        await ensureUsers();
-        const sql = getDb();
-        await sql`
-          INSERT INTO users (provider, provider_id, name, email, image)
-          VALUES (${account?.provider}, ${account?.providerAccountId}, ${user.name}, ${user.email}, ${user.image})
-          ON CONFLICT (provider, provider_id)
-          DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email, image = EXCLUDED.image
-        `;
+        await prisma.user.upsert({
+          where: {
+            provider_providerId: {
+              provider: account!.provider,
+              providerId: account!.providerAccountId!,
+            },
+          },
+          update: { name: user.name, email: user.email, image: user.image },
+          create: {
+            provider: account!.provider,
+            providerId: account!.providerAccountId!,
+            name: user.name,
+            email: user.email,
+            image: user.image,
+          },
+        });
       } catch (err) {
         console.error("Failed to upsert user:", err);
       }
@@ -56,12 +62,17 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async jwt({ token, account }) {
       if (account && account.provider !== "credentials") {
         try {
-          const sql = getDb();
-          const rows = await sql`
-            SELECT id FROM users WHERE provider = ${account.provider} AND provider_id = ${account.providerAccountId}
-          `;
-          if (rows.length > 0) {
-            token.dbUserId = String(rows[0].id);
+          const dbUser = await prisma.user.findUnique({
+            where: {
+              provider_providerId: {
+                provider: account.provider,
+                providerId: account.providerAccountId!,
+              },
+            },
+            select: { id: true },
+          });
+          if (dbUser) {
+            token.dbUserId = String(dbUser.id);
           }
         } catch {
           // DB not ready yet, use sub

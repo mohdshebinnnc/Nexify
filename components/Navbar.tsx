@@ -35,6 +35,14 @@ export default function Navbar() {
           >
             History
           </Link>
+          {session && (
+            <Link
+              href="/dashboard"
+              className="transition-colors hover:text-foreground"
+            >
+              Dashboard
+            </Link>
+          )}
           <button
             onClick={toggleTheme}
             className="rounded-lg border border-border p-2 transition-colors hover:bg-card"
