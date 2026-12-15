@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import Markdown from "@/components/Markdown";
+import { languageLabel } from "@/lib/languages";
+import { MODE_LABELS } from "@/lib/modes";
 
 interface Snippet {
   id: string;
@@ -11,20 +12,8 @@ interface Snippet {
   language: string;
   code: string;
   result: string;
-  created_at: string;
+  createdAt: string;
 }
-
-const MODE_LABELS: Record<string, string> = {
-  explain: "Explain",
-  debug: "Debug",
-  improve: "Improve",
-  complexity: "Complexity",
-  interview: "Interview",
-  convert: "Convert",
-  testgen: "Tests",
-  document: "Document",
-  refactor: "Refactor",
-};
 
 export default function SharePage() {
   const params = useParams();
@@ -37,7 +26,7 @@ export default function SharePage() {
     async function fetchSnippet() {
       try {
         const res = await fetch(`/api/share?id=${encodeURIComponent(id)}`);
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.ok) {
           setSnippet(data.snippet);
         } else {
@@ -93,11 +82,11 @@ export default function SharePage() {
           {MODE_LABELS[snippet.mode] || snippet.mode}
         </span>
         <span className="rounded-md bg-border/50 px-2 py-0.5 text-xs text-muted">
-          {snippet.language}
+          {languageLabel(snippet.language)}
         </span>
         <span className="text-xs text-muted">
           Shared on{" "}
-          {new Date(snippet.created_at).toLocaleDateString("en-US", {
+          {new Date(snippet.createdAt).toLocaleDateString("en-US", {
             month: "short",
             day: "numeric",
             year: "numeric",
@@ -117,12 +106,10 @@ export default function SharePage() {
 
         <div>
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
-            AI Analysis
+            AI Analysis (AI-generated, not executed output)
           </h2>
-          <div className="prose prose-invert max-w-none rounded-xl border border-border bg-card p-6 text-sm">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {snippet.result}
-            </ReactMarkdown>
+          <div className="rounded-xl border border-border bg-card p-4 sm:p-6">
+            <Markdown content={snippet.result} />
           </div>
         </div>
       </div>

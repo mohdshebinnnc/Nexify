@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { readErrorMessage, redirectToSignIn } from "@/lib/client-fetch";
+import { languageLabel } from "@/lib/languages";
+import { MODE_LABELS } from "@/lib/modes";
 
 interface DashboardStats {
   totalAnalyses: number;
@@ -17,18 +19,6 @@ interface DashboardStats {
     createdAt: string;
   }[];
 }
-
-const MODE_LABELS: Record<string, string> = {
-  explain: "Explain",
-  debug: "Debug",
-  improve: "Improve",
-  complexity: "Complexity",
-  interview: "Interview",
-  convert: "Convert",
-  testgen: "Tests",
-  document: "Document",
-  refactor: "Refactor",
-};
 
 const MODE_COLORS: Record<string, string> = {
   explain: "bg-blue-500",
@@ -54,33 +44,39 @@ function timeAgo(dateStr: string) {
 }
 
 export default function DashboardPage() {
-  const { data: session, status } = useSession();
-  const router = useRouter();
+  // The proxy only lets signed-in users reach this page; the API re-checks.
+  const { data: session } = useSession();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    if (status === "unauthenticated") {
-      router.push("/auth/signin");
-      return;
-    }
-    if (status === "authenticated") {
-      fetch("/api/dashboard")
-        .then((r) => r.json())
-        .then((data) => {
-          if (!data.error) setStats(data);
-        })
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    }
-  }, [status, router]);
+    fetch("/api/dashboard")
+      .then(async (r) => {
+        if (r.status === 401) return redirectToSignIn();
+        if (r.ok) setStats(await r.json());
+        else setError(await readErrorMessage(r));
+      })
+      .catch(() => setError("Could not reach the server. Please try again."))
+      .finally(() => setLoading(false));
+  }, []);
 
-  if (status === "loading" || loading) {
+  if (loading) {
     return (
       <div className="flex h-[calc(100vh-4rem)] items-center justify-center">
         <div className="flex items-center gap-3 text-muted">
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-muted border-t-primary" />
           Loading dashboard...
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex h-[calc(100vh-4rem)] items-center justify-center p-4">
+        <div className="rounded-xl border border-error/30 bg-error/10 px-6 py-4 text-sm text-error" role="alert">
+          {error}
         </div>
       </div>
     );
@@ -109,7 +105,7 @@ export default function DashboardPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
         <p className="mt-1 text-sm text-muted">
-          Welcome back, {session?.user?.name || "User"}
+          Welcome back, {session?.user?.name || session?.user?.email || "there"}
         </p>
       </div>
 
@@ -171,8 +167,8 @@ export default function DashboardPage() {
             <div className="space-y-3">
               {stats.byLanguage.map(({ language, count }) => (
                 <div key={language} className="flex items-center gap-3">
-                  <span className="w-20 text-xs font-medium capitalize text-muted">
-                    {language}
+                  <span className="w-20 text-xs font-medium text-muted">
+                    {languageLabel(language)}
                   </span>
                   <div className="flex-1">
                     <div className="h-6 overflow-hidden rounded-full bg-background">
@@ -213,7 +209,7 @@ export default function DashboardPage() {
                     <p className="text-sm font-medium text-foreground">
                       {MODE_LABELS[item.mode] || item.mode}
                     </p>
-                    <p className="text-xs text-muted capitalize">{item.language}</p>
+                    <p className="text-xs text-muted">{languageLabel(item.language)}</p>
                   </div>
                   <span className="text-xs text-muted">{timeAgo(item.createdAt)}</span>
                 </div>

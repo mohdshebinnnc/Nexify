@@ -13,17 +13,53 @@ datasource db {
   provider = "postgresql"
 }
 
-model User {
-  id         Int      @id @default(autoincrement())
-  provider   String   @db.VarChar(20)
-  providerId String   @map("provider_id") @db.VarChar(255)
-  name       String?  @db.VarChar(255)
-  email      String?  @db.VarChar(255)
-  image      String?
-  createdAt  DateTime @default(now()) @map("created_at")
+/// Account roles. Visitors without an account are "guests" and have no row.
+enum Role {
+  USER
+  ADMIN
 
-  @@unique([provider, providerId])
+  @@map("user_role")
+}
+
+/// An account that signs in with email + password.
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  /// Stored trimmed and lower-cased, so uniqueness is case-insensitive.
+  email               String    @unique @db.VarChar(255)
+  name                String?   @db.VarChar(255)
+  /// Argon2id hash in PHC string format. The plain password is never stored.
+  passwordHash        String    @map("password_hash")
+  role                Role      @default(USER)
+  /// Consecutive failed sign-ins inside the current window (see lib/auth/credentials.ts).
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lastFailedLoginAt   DateTime? @map("last_failed_login_at")
+  lockedUntil         DateTime? @map("locked_until")
+  lastLoginAt         DateTime? @map("last_login_at")
+  passwordChangedAt   DateTime? @map("password_changed_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at")
+  sessions            Session[]
+
   @@map("users")
+}
+
+/// One signed-in browser/device. The session cookie (an encrypted JWT) holds
+/// this row's id; revoking the row ends that session on the server, so a
+/// copied cookie stops working after sign-out (see lib/auth/sessions.ts).
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  /// Absolute lifetime: the user must sign in again after this, however active.
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  /// Shown in the account page's session list so people can recognise devices.
+  userAgent  String?   @map("user_agent") @db.VarChar(255)
+
+  @@index([userId])
+  @@map("sessions")
 }
 
 model AnalysisHistory {
@@ -32,9 +68,12 @@ model AnalysisHistory {
   language  String   @db.VarChar(30)
   code      String
   result    String
+  /// users.id of the owner. Older rows may hold null or legacy guest ids.
   userId    String?  @map("user_id") @db.VarChar(255)
   createdAt DateTime @default(now()) @map("created_at")
 
+  // History and dashboard queries filter by user and sort by date.
+  @@index([userId, createdAt])
   @@map("analysis_history")
 }
 
@@ -47,5 +86,6 @@ model SharedSnippet {
   userId    String?  @map("user_id") @db.VarChar(255)
   createdAt DateTime @default(now()) @map("created_at")
 
+  @@index([userId])
   @@map("shared_snippets")
 }

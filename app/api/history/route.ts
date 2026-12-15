@@ -1,37 +1,31 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getHistory, deleteHistoryItem } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { NextResponse, type NextRequest } from "next/server";
+import { requireUser } from "@/lib/auth/guards";
+import { deleteHistoryItem, getHistory } from "@/lib/db";
+import { NO_STORE, assertSameOrigin, errorResponse, jsonError, readJson } from "@/lib/http";
+import { parseHistoryId } from "@/lib/validation";
 
+/** The signed-in user's analysis history. */
 export async function GET() {
   try {
-    const session = await auth();
-    const userId = session?.user?.id;
-    const history = await getHistory(20, userId);
-    return NextResponse.json({ history });
+    const user = await requireUser("history:read");
+    const history = await getHistory(user.id);
+    return NextResponse.json({ history }, { headers: NO_STORE });
   } catch (error) {
-    console.error("History fetch error:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch history" },
-      { status: 500 }
-    );
+    return errorResponse(error, "history");
   }
 }
 
+/** Delete one of the signed-in user's own history entries. */
 export async function DELETE(req: NextRequest) {
   try {
-    const session = await auth();
-    const userId = session?.user?.id;
-    const { id } = await req.json();
-    if (!id) {
-      return NextResponse.json({ error: "ID is required" }, { status: 400 });
-    }
-    await deleteHistoryItem(id, userId);
+    assertSameOrigin(req);
+    const user = await requireUser("history:delete");
+    const { id } = (await readJson(req)) as { id?: unknown };
+    // Scoped by owner: another user's id simply does not match (404, not 403).
+    const deleted = await deleteHistoryItem(parseHistoryId(id), user.id);
+    if (!deleted) return jsonError("History entry not found.", 404);
     return NextResponse.json({ message: "Deleted" });
   } catch (error) {
-    console.error("History delete error:", error);
-    return NextResponse.json(
-      { error: "Failed to delete history item" },
-      { status: 500 }
-    );
+    return errorResponse(error, "history delete");
   }
 }

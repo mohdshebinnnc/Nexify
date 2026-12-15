@@ -1,24 +1,14 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { requireUser } from "@/lib/auth/guards";
 import { getDashboardStats } from "@/lib/db";
+import { NO_STORE, errorResponse } from "@/lib/http";
 
 export async function GET() {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
-    }
-
-    const stats = await getDashboardStats(session.user.id);
-    return NextResponse.json(stats);
+    const user = await requireUser("dashboard:read");
+    const stats = await getDashboardStats(user.id);
+    return NextResponse.json(stats, { headers: NO_STORE });
   } catch (error) {
-    console.error("Dashboard stats error:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch dashboard stats" },
-      { status: 500 }
-    );
+    return errorResponse(error, "dashboard");
   }
 }

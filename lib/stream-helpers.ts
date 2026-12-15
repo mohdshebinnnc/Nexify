@@ -1,88 +1,120 @@
-import { NextRequest, NextResponse } from "next/server";
-import { streamGemini } from "@/lib/gemini";
+import { after, type NextRequest } from "next/server";
+import { streamChatCompletion, type CompletionStream } from "@/lib/ai/client";
+import { toAIError } from "@/lib/ai/errors";
+import { getSessionUser } from "@/lib/auth/guards";
 import { saveAnalysis } from "@/lib/db";
+import { errorResponse, getClientIp, rateLimited, readJson } from "@/lib/http";
+import type { AnalysisMode } from "@/lib/modes";
+import { buildAnalysisMessages } from "@/lib/prompts";
 import { rateLimit } from "@/lib/rate-limit";
-import { auth } from "@/lib/auth";
+import { parseAnalysisRequest } from "@/lib/validation";
 
-export function createStreamingRoute(
-  mode: string,
-  buildPrompt: (code: string, lang: string) => string,
-  responseKey: string
-) {
+/** Requests per minute per client IP across all AI endpoints. */
+export const AI_RATE_LIMIT = 15;
+
+/**
+ * Turn a completion into a streamed text/plain response.
+ *
+ * - Each answer delta is written as UTF-8 text as soon as it arrives.
+ * - If the provider fails mid-stream, a visible Markdown notice is appended
+ *   (the partial answer stays on screen) and the stream closes cleanly.
+ * - `onComplete` runs only for fully successful answers, after the response
+ *   has finished, via Next's `after()` so serverless platforms keep the
+ *   function alive for the database write.
+ */
+export function textStreamResponse(
+  completion: CompletionStream,
+  opts: {
+    onComplete?: (fullText: string) => Promise<void>;
+    schedule?: (task: () => Promise<void>) => void;
+  } = {}
+): Response {
+  const encoder = new TextEncoder();
+  let fullText = "";
+  let settle!: (text: string | null) => void;
+  const finished = new Promise<string | null>((resolve) => (settle = resolve));
+
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { value, done } = await completion.deltas.next();
+        if (done) {
+          controller.close();
+          settle(fullText);
+          return;
+        }
+        fullText += value;
+        controller.enqueue(encoder.encode(value));
+      } catch (err) {
+        const error = toAIError(err);
+        console.error(`[ai] stream interrupted (${error.kind}):`, error.message);
+        controller.enqueue(
+          encoder.encode(`\n\n> **⚠️ The AI response was interrupted.** ${error.message}\n`)
+        );
+        controller.close();
+        settle(null);
+      }
+    },
+    async cancel() {
+      // Browser disconnected or navigated away: stop generating tokens upstream.
+      settle(null);
+      await completion.deltas.return(undefined);
+    },
+  });
+
+  if (opts.onComplete) {
+    const onComplete = opts.onComplete;
+    const schedule = opts.schedule ?? ((task: () => Promise<void>) => after(task));
+    schedule(async () => {
+      const text = await finished;
+      if (text && text.trim()) {
+        await onComplete(text);
+      }
+    });
+  }
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Content-Type-Options": "nosniff",
+      "X-Accel-Buffering": "no",
+      "X-Nexify-Provider": completion.provider,
+      "X-Nexify-Model": completion.model,
+    },
+  });
+}
+
+/**
+ * Factory for the analysis endpoints (POST /api/explain, /api/debug, ...).
+ * Pipeline: rate limit → validate → build tutor prompt → open provider stream
+ * → stream to browser → persist the finished analysis to history.
+ */
+export function createStreamingRoute(mode: AnalysisMode) {
   return async function POST(req: NextRequest) {
     try {
-      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anonymous";
-      const rl = rateLimit(ip);
-      if (!rl.ok) {
-        return NextResponse.json(
-          { error: "Too many requests. Please wait a minute and try again." },
-          { status: 429, headers: { "Retry-After": "60" } }
-        );
-      }
+      const rl = rateLimit(`ai:${getClientIp(req)}`, { limit: AI_RATE_LIMIT });
+      if (!rl.ok) return rateLimited(rl.retryAfterSeconds);
 
-      const { code, language } = await req.json();
+      const input = parseAnalysisRequest(await readJson(req), mode);
 
-      if (!code || typeof code !== "string") {
-        return NextResponse.json(
-          { error: "Code is required" },
-          { status: 400 }
-        );
-      }
+      // History is attributed to the signed-in user; guests are still answered
+      // but nothing is saved (they have no account to list it under). A failed
+      // session lookup (e.g. database down) is treated as a guest.
+      const user = await getSessionUser().catch(() => null);
+      const userId = user?.id;
 
-      if (code.length > 15000) {
-        return NextResponse.json(
-          { error: "Code is too long. Please limit to 15,000 characters." },
-          { status: 400 }
-        );
-      }
+      const completion = await streamChatCompletion(buildAnalysisMessages(mode, input), {
+        signal: req.signal,
+      });
 
-      const lang = language || "unknown";
-      const prompt = buildPrompt(code, lang);
-
-      // Get user ID from session
-      const session = await auth();
-      const userId = session?.user?.id;
-
-      const stream = await streamGemini(prompt);
-
-      // Tee the stream: one for the response, one to collect full text for DB save
-      const [responseStream, collectStream] = stream.tee();
-
-      // Save to DB in background (don't block the response)
-      const decoder = new TextDecoder();
-      (async () => {
-        let fullText = "";
-        const reader = collectStream.getReader();
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            fullText += decoder.decode(value, { stream: true });
-          }
-          await saveAnalysis(mode, lang, code, fullText, userId);
-        } catch (err) {
-          console.error(`Failed to save ${mode} analysis:`, err);
-        }
-      })();
-
-      return new Response(responseStream, {
-        headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Transfer-Encoding": "chunked",
-          "Cache-Control": "no-cache",
-        },
+      return textStreamResponse(completion, {
+        onComplete: userId
+          ? (text) => saveAnalysis(mode, input.language, input.code, text, userId)
+          : undefined,
       });
     } catch (error) {
-      console.error(`${mode} API error:`, error);
-      const message =
-        error instanceof Error && error.message.startsWith("RATE_LIMIT")
-          ? "API quota exceeded. Please wait a minute and try again."
-          : `Failed to generate ${responseKey}`;
-      const status =
-        error instanceof Error && error.message.startsWith("RATE_LIMIT")
-          ? 429
-          : 500;
-      return NextResponse.json({ error: message }, { status });
+      return errorResponse(error, `${mode} analysis`);
     }
   };
 }

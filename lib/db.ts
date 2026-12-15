@@ -1,42 +1,39 @@
 import { prisma } from "./prisma";
 
-export async function initDb() {
-  // With Prisma, tables are managed via `prisma db push` or migrations.
-  // This is a no-op kept for backward compatibility with the init-db route.
-}
-
+/**
+ * Persist a completed analysis. Failures are logged, never thrown: a database
+ * outage must not break the AI answer the user has already received.
+ */
 export async function saveAnalysis(
   mode: string,
   language: string,
   code: string,
   result: string,
-  userId?: string
+  userId: string
 ) {
   try {
     await prisma.analysisHistory.create({
-      data: { mode, language, code, result, userId: userId || null },
+      data: { mode, language, code, result, userId },
     });
   } catch (error) {
-    console.error("Failed to save analysis:", error);
+    console.error("[db] Failed to save analysis:", error);
   }
 }
 
-export async function getHistory(limit = 20, userId?: string) {
-  const where = userId ? { userId } : {};
+/** A user's most recent analyses. Always scoped to one user. */
+export async function getHistory(userId: string, limit = 20) {
   return prisma.analysisHistory.findMany({
-    where,
+    where: { userId },
     select: { id: true, mode: true, language: true, code: true, result: true, createdAt: true },
     orderBy: { createdAt: "desc" },
     take: limit,
   });
 }
 
-export async function deleteHistoryItem(id: number, userId?: string) {
-  if (userId) {
-    await prisma.analysisHistory.deleteMany({ where: { id, userId } });
-  } else {
-    await prisma.analysisHistory.delete({ where: { id } });
-  }
+/** Delete one of the user's own entries. Returns false if nothing matched. */
+export async function deleteHistoryItem(id: number, userId: string): Promise<boolean> {
+  const { count } = await prisma.analysisHistory.deleteMany({ where: { id, userId } });
+  return count > 0;
 }
 
 export async function getDashboardStats(userId: string) {
@@ -91,4 +88,15 @@ export async function getSharedSnippet(id: string) {
     where: { id },
     select: { id: true, mode: true, language: true, code: true, result: true, createdAt: true },
   });
+}
+
+/** Lightweight connectivity check for /api/health. */
+export async function pingDatabase(): Promise<boolean> {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return true;
+  } catch (error) {
+    console.error("[db] Health check failed:", error);
+    return false;
+  }
 }
