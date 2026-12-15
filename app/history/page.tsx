@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import Markdown from "@/components/Markdown";
+import { readErrorMessage, redirectToSignIn } from "@/lib/client-fetch";
+import { languageLabel } from "@/lib/languages";
+import { MODE_LABELS } from "@/lib/modes";
 
 interface HistoryItem {
   id: number;
@@ -13,32 +15,22 @@ interface HistoryItem {
   createdAt: string;
 }
 
-const MODE_LABELS: Record<string, string> = {
-  explain: "Explain",
-  debug: "Debug",
-  improve: "Improve",
-  complexity: "Complexity",
-  interview: "Interview",
-  convert: "Convert",
-  testgen: "Tests",
-  document: "Document",
-  refactor: "Refactor",
-};
-
 export default function HistoryPage() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   const fetchHistory = async () => {
     try {
       const res = await fetch("/api/history");
-      const data = await res.json();
+      if (res.status === 401) return redirectToSignIn();
       if (res.ok) {
+        const data = await res.json();
         setHistory(data.history);
       } else {
-        setError(data.error || "Failed to load history");
+        setError(await readErrorMessage(res));
       }
     } catch {
       setError("Failed to connect to server");
@@ -52,18 +44,23 @@ export default function HistoryPage() {
   }, []);
 
   const handleDelete = async (id: number) => {
+    if (!window.confirm("Delete this analysis from your history?")) return;
+    setDeleteError("");
     try {
       const res = await fetch("/api/history", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
       });
+      if (res.status === 401) return redirectToSignIn();
       if (res.ok) {
         setHistory((prev) => prev.filter((item) => item.id !== id));
         if (expandedId === id) setExpandedId(null);
+      } else {
+        setDeleteError(await readErrorMessage(res));
       }
     } catch {
-      console.error("Failed to delete");
+      setDeleteError("Could not reach the server. Please try again.");
     }
   };
 
@@ -105,6 +102,10 @@ export default function HistoryPage() {
         <h1 className="text-2xl font-bold text-foreground">Analysis History</h1>
         <span className="text-sm text-muted">{history.length} entries</span>
       </div>
+      <p className="-mt-4 mb-6 text-xs text-muted">Your 20 most recent analyses. Analyses are saved automatically while you are signed in.</p>
+      {deleteError && (
+        <p className="mb-4 rounded-lg border border-error/30 bg-error/10 px-4 py-2 text-sm text-error" role="alert">{deleteError}</p>
+      )}
 
       {history.length === 0 ? (
         <div className="flex h-64 items-center justify-center rounded-xl border border-border bg-card">
@@ -124,7 +125,8 @@ export default function HistoryPage() {
                 onClick={() =>
                   setExpandedId(expandedId === item.id ? null : item.id)
                 }
-                className="flex w-full items-center gap-3 px-5 py-4 text-left"
+                aria-expanded={expandedId === item.id}
+                className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left sm:flex-nowrap sm:px-5 sm:py-4"
               >
                 <span
                   className={`rounded-md px-2.5 py-0.5 text-xs font-medium ${
@@ -140,9 +142,9 @@ export default function HistoryPage() {
                   {MODE_LABELS[item.mode] || item.mode}
                 </span>
                 <span className="rounded-md bg-border/50 px-2 py-0.5 text-xs text-muted">
-                  {item.language}
+                  {languageLabel(item.language)}
                 </span>
-                <span className="flex-1 truncate font-mono text-sm text-foreground/70">
+                <span className="order-last w-full truncate font-mono text-sm text-foreground/70 sm:order-none sm:w-auto sm:flex-1">
                   {item.code.split("\n")[0].slice(0, 60)}
                 </span>
                 <span className="text-xs text-muted">
@@ -185,10 +187,8 @@ export default function HistoryPage() {
                     <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
                       Result
                     </h3>
-                    <div className="prose prose-invert max-w-none rounded-lg bg-background p-4 text-sm">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {item.result}
-                      </ReactMarkdown>
+                    <div className="rounded-lg bg-background p-4">
+                      <Markdown content={item.result} />
                     </div>
                   </div>
                   <div className="flex justify-end gap-2">

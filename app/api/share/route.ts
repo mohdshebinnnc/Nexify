@@ -1,69 +1,43 @@
-import { NextRequest, NextResponse } from "next/server";
-import { saveSharedSnippet, getSharedSnippet } from "@/lib/db";
-import { rateLimit } from "@/lib/rate-limit";
 import crypto from "crypto";
+import { NextResponse, type NextRequest } from "next/server";
+import { requireUser } from "@/lib/auth/guards";
+import { getSharedSnippet, saveSharedSnippet } from "@/lib/db";
+import { assertSameOrigin, errorResponse, jsonError, rateLimited, readJson } from "@/lib/http";
+import { rateLimit } from "@/lib/rate-limit";
+import { isShareId, parseShareRequest } from "@/lib/validation";
 
+/**
+ * Create a public, read-only link to an analysis. Needs an account: links are
+ * stored permanently, so anonymous visitors cannot create them.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anonymous";
-    const rl = rateLimit(ip);
-    if (!rl.ok) {
-      return NextResponse.json(
-        { error: "Too many requests. Please wait a minute and try again." },
-        { status: 429, headers: { "Retry-After": "60" } }
-      );
-    }
+    assertSameOrigin(req);
+    const user = await requireUser("share:create");
+    const rl = rateLimit(`share:${user.id}`, { limit: 10 });
+    if (!rl.ok) return rateLimited(rl.retryAfterSeconds);
 
-    const { mode, language, code, result } = await req.json();
+    const { mode, language, code, result } = parseShareRequest(await readJson(req));
 
-    if (!code || !result) {
-      return NextResponse.json(
-        { error: "Code and result are required" },
-        { status: 400 }
-      );
-    }
-
+    // 6 random bytes → 8 URL-safe characters (~2.8e14 possibilities).
     const id = crypto.randomBytes(6).toString("base64url");
-
-    await saveSharedSnippet(id, mode || "explain", language || "unknown", code, result);
+    await saveSharedSnippet(id, mode, language, code, result, user.id);
 
     return NextResponse.json({ id, url: `/share/${id}` });
   } catch (error) {
-    console.error("Share API error:", error);
-    return NextResponse.json(
-      { error: "Failed to create share link" },
-      { status: 500 }
-    );
+    return errorResponse(error, "share");
   }
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id");
-
-    if (!id) {
-      return NextResponse.json(
-        { error: "ID is required" },
-        { status: 400 }
-      );
-    }
+    const id = req.nextUrl.searchParams.get("id");
+    if (!isShareId(id)) return jsonError("A valid share id is required.", 400);
 
     const snippet = await getSharedSnippet(id);
-
-    if (!snippet) {
-      return NextResponse.json(
-        { error: "Snippet not found" },
-        { status: 404 }
-      );
-    }
-
+    if (!snippet) return jsonError("Snippet not found.", 404);
     return NextResponse.json({ snippet });
   } catch (error) {
-    console.error("Share fetch error:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch snippet" },
-      { status: 500 }
-    );
+    return errorResponse(error, "share fetch");
   }
 }

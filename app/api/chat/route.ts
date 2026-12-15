@@ -1,55 +1,30 @@
-import { NextRequest, NextResponse } from "next/server";
-import { streamGeminiChat, ChatMessage } from "@/lib/gemini";
+import type { NextRequest } from "next/server";
+import { streamChatCompletion } from "@/lib/ai/client";
+import { errorResponse, getClientIp, rateLimited, readJson } from "@/lib/http";
+import { buildFollowUpMessages } from "@/lib/prompts";
 import { rateLimit } from "@/lib/rate-limit";
+import { AI_RATE_LIMIT, textStreamResponse } from "@/lib/stream-helpers";
+import { parseChatRequest } from "@/lib/validation";
 
+export const maxDuration = 60;
+
+/**
+ * Follow-up questions about an analysis. The browser sends the code and the
+ * conversation so far; the server rebuilds the prompt (system prompt + code
+ * context) so clients cannot replace the tutor instructions.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anonymous";
-    const rl = rateLimit(ip);
-    if (!rl.ok) {
-      return NextResponse.json(
-        { error: "Too many requests. Please wait a minute and try again." },
-        { status: 429, headers: { "Retry-After": "60" } }
-      );
-    }
+    const rl = rateLimit(`ai:${getClientIp(req)}`, { limit: AI_RATE_LIMIT });
+    if (!rl.ok) return rateLimited(rl.retryAfterSeconds);
 
-    const { history, message } = await req.json();
-
-    if (!message || typeof message !== "string") {
-      return NextResponse.json(
-        { error: "Message is required" },
-        { status: 400 }
-      );
-    }
-
-    if (message.length > 5000) {
-      return NextResponse.json(
-        { error: "Message too long. Please limit to 5,000 characters." },
-        { status: 400 }
-      );
-    }
-
-    const chatHistory: ChatMessage[] = Array.isArray(history) ? history : [];
-
-    const stream = await streamGeminiChat(chatHistory, message);
-
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Transfer-Encoding": "chunked",
-        "Cache-Control": "no-cache",
-      },
-    });
+    const { code, language, mode, messages } = parseChatRequest(await readJson(req));
+    const completion = await streamChatCompletion(
+      buildFollowUpMessages(mode, code, language, messages),
+      { signal: req.signal }
+    );
+    return textStreamResponse(completion);
   } catch (error) {
-    console.error("Chat API error:", error);
-    const message =
-      error instanceof Error && error.message.startsWith("RATE_LIMIT")
-        ? "API quota exceeded. Please wait a minute and try again."
-        : "Failed to get response";
-    const status =
-      error instanceof Error && error.message.startsWith("RATE_LIMIT")
-        ? 429
-        : 500;
-    return NextResponse.json({ error: message }, { status });
+    return errorResponse(error, "chat");
   }
 }

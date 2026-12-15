@@ -1,81 +1,29 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { ExecutionError, runCode } from "@/lib/execution";
+import { errorResponse, getClientIp, jsonError, rateLimited, readJson } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
+import { parseExecuteRequest } from "@/lib/validation";
 
-const WANDBOX_API = "https://wandbox.org/api/compile.json";
+// Wandbox can take close to a minute to compile Go or Rust.
+export const maxDuration = 60;
 
-// Map our language names to Wandbox compiler names
-const COMPILER_MAP: Record<string, string> = {
-  javascript: "nodejs-20.17.0",
-  python: "cpython-head",
-  java: "openjdk-jdk-22+36",
-  c: "gcc-head-c",
-  cpp: "gcc-head",
-  go: "go-1.23.2",
-  rust: "rust-1.82.0",
-};
-
+/** Compile and run code on Wandbox and return the real program output. */
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anonymous";
-    const rl = rateLimit(ip);
-    if (!rl.ok) {
-      return NextResponse.json(
-        { error: "Too many requests. Please wait a minute and try again." },
-        { status: 429, headers: { "Retry-After": "60" } }
-      );
-    }
+    const rl = rateLimit(`exec:${getClientIp(req)}`, { limit: 10 });
+    if (!rl.ok) return rateLimited(rl.retryAfterSeconds);
 
-    const { code, language, stdin } = await req.json();
-
-    if (!code || typeof code !== "string") {
-      return NextResponse.json(
-        { error: "Code is required" },
-        { status: 400 }
-      );
-    }
-
-    if (code.length > 15000) {
-      return NextResponse.json(
-        { error: "Code is too long. Please limit to 15,000 characters." },
-        { status: 400 }
-      );
-    }
-
-    const compiler = COMPILER_MAP[language];
-    if (!compiler) {
-      return NextResponse.json(
-        { error: `Execution not supported for ${language}. Supported: ${Object.keys(COMPILER_MAP).join(", ")}` },
-        { status: 400 }
-      );
-    }
-
-    const response = await fetch(WANDBOX_API, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ compiler, code, stdin: stdin || "" }),
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: "Code execution service unavailable" },
-        { status: 502 }
-      );
-    }
-
-    const data = await response.json();
-
-    return NextResponse.json({
-      output: data.program_output || "",
-      error: data.program_error || data.compiler_error || "",
-      exitCode: data.status ? parseInt(data.status) : null,
-      signal: data.signal || null,
-    });
+    const input = parseExecuteRequest(await readJson(req));
+    const result = await runCode(input);
+    return NextResponse.json(result);
   } catch (error) {
-    console.error("Execute API error:", error);
-    return NextResponse.json(
-      { error: "Failed to execute code" },
-      { status: 500 }
-    );
+    if (error instanceof ExecutionError) {
+      return jsonError(
+        error.message,
+        error.status,
+        error.retryAfterSeconds ? { "Retry-After": String(error.retryAfterSeconds) } : undefined
+      );
+    }
+    return errorResponse(error, "execute");
   }
 }
